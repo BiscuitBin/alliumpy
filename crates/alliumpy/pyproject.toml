@@ -19,7 +19,7 @@ license-files = ["LICENSE", "LICENSE-allium-tools"]
 # dependency (decision 0019). The caret range of the 0.x pin in the root
 # pyproject.toml, which locks the copy every gate tests; the allium script and the
 # library never import it.
-dependencies = ["typer>=0.29.2,<0.30"]
+dependencies = ["typer>=0.31.0,<0.32"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",

@@ -264,8 +264,8 @@ fn run_cli(args: Vec<OsString>) -> i32 {
 }
 
 /// The native module used by the Python package.
-#[pymodule]
-fn _alliumpy(module: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_alliumpy")]
+fn alliumpy(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Diagnostic>()?;
     module.add_class::<FileReport>()?;
     module.add_class::<Finding>()?;
