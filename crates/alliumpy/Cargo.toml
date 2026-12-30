@@ -94,5 +94,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Caret range with a local path; Cargo.lock pins it (decision 0004).
-alliumpy-core = { path = "../alliumpy-core", version = "3.6.1" }
+alliumpy-core = { path = "../alliumpy-core", version = "3.10.0" }
 pyo3 = { workspace = true }

@@ -1,7 +1,7 @@
 # Copyright 2026 Steven Cutting
 """Vendor upstream's allium CLI modules into crates/alliumpy-core/src/cli/ (decision 0014).
 
-Usage: python -I vendor_cli.py <tag> <dir holding upstream's three files> <dest cli dir>
+Usage: python -I vendor_cli.py <tag> <dir holding upstream's main.rs> <dest cli dir>
 
 Every substitution asserts how many times it matched, so an upstream change to a line
 the transform rewrites stops the script instead of producing a silent partial copy.
@@ -27,7 +27,6 @@ PANIC = (
     "upstream panics here, vendored unchanged; cli::run returns 101 for it, as upstream's"
     " binary exits (decision 0014)"
 )
-PUB = "upstream's pub items, vendored unchanged inside a private module (decision 0014)"
 # Per file: (lint, reason, cfg) in order; cfg is "", "test" or "not(test)".
 LINTS = {
     "main.rs": [
@@ -43,42 +42,10 @@ LINTS = {
         ("clippy::unnested_or_patterns", SAME, ""),
         ("clippy::unreachable", PANIC, ""),
         ("clippy::unwrap_used", PANIC, ""),
-    ],
-    "test_plan.rs": [
-        ("unreachable_pub", PUB, ""),
-        ("clippy::cognitive_complexity", SAME, ""),
-        ("clippy::collapsible_if", SAME, ""),
-        ("clippy::disallowed_types", HASH, ""),
-        ("clippy::doc_markdown", SAME, ""),
-        ("clippy::excessive_nesting", SAME, ""),
-        ("clippy::if_not_else", SAME, ""),
-        ("clippy::map_unwrap_or", SAME, ""),
-        ("clippy::missing_const_for_fn", SAME, ""),
-        ("clippy::redundant_closure_for_method_calls", SAME, ""),
-        ("clippy::str_to_string", SAME, ""),
-        ("clippy::too_many_arguments", SAME, ""),
-        ("clippy::too_many_lines", SAME, ""),
-        ("clippy::uninlined_format_args", SAME, ""),
-        ("clippy::wildcard_imports", SAME, "not(test)"),
-        ("clippy::assert_is_empty", SAME, "test"),
-    ],
-    "domain_model.rs": [
-        ("unreachable_pub", PUB, ""),
-        ("clippy::cognitive_complexity", SAME, ""),
-        ("clippy::collapsible_if", SAME, ""),
-        ("clippy::doc_markdown", SAME, ""),
-        ("clippy::excessive_nesting", SAME, ""),
-        ("clippy::map_unwrap_or", SAME, ""),
-        ("clippy::missing_const_for_fn", SAME, ""),
-        ("clippy::redundant_closure_for_method_calls", SAME, ""),
-        ("clippy::str_to_string", SAME, ""),
-        ("clippy::too_many_lines", SAME, ""),
-        ("clippy::uninlined_format_args", SAME, ""),
-        ("clippy::wildcard_imports", SAME, "not(test)"),
-        ("clippy::assert_is_empty", SAME, "test"),
+        ("clippy::use_self", SAME, ""),
     ],
 }
-COMMANDS = ("check", "analyse", "parse", "plan", "model")
+COMMANDS = ("check", "analyse", "parse", "plan", "diff", "model")
 HANDLES = "stdout: &mut dyn Write, stderr: &mut dyn Write"
 
 
@@ -100,9 +67,6 @@ def substitute(text: str, pattern: str, new: str, count: int) -> str:
 
 def transform_main(s: str) -> str:
     """Upstream's main.rs as alliumpy_core::cli's main module (cli.rs lists each change)."""
-    s = replace(
-        s, "mod domain_model;\nmod test_plan;\n\n", "use super::{domain_model, test_plan};\n"
-    )
     s = replace(s, "use std::process::ExitCode;\n", "use std::io::Write;\n")
     s = replace(
         s,
@@ -116,12 +80,12 @@ def transform_main(s: str) -> str:
         '                env!("CARGO_PKG_VERSION")\n            );',
         '            println_to!(stdout, "{}", crate::ALLIUM_VERSION_STRING);',
     )
-    s = substitute(s, r"\beprintln!\(", "eprintln_to!(stderr, ", 12)
-    s = substitute(s, r"\bprintln!\(", "println_to!(stdout, ", 3)
-    s = substitute(s, r"\bprint!\(", "print_to!(stdout, ", 4)
-    s = substitute(s, r"ExitCode::SUCCESS", "0", 7)
-    s = substitute(s, r"ExitCode::from\((\d)\)", r"\1", 10)
-    s = substitute(s, r"-> ExitCode", "-> i32", 9)
+    s = substitute(s, r"\beprintln!\(", "eprintln_to!(stderr, ", 19)
+    s = substitute(s, r"\bprintln!\(", "println_to!(stdout, ", 8)
+    s = substitute(s, r"\bprint!\(", "print_to!(stdout, ", 5)
+    s = substitute(s, r"ExitCode::SUCCESS", "0", 8)
+    s = substitute(s, r"ExitCode::from\((\d)\)", r"\1", 17)
+    s = substitute(s, r"-> ExitCode", "-> i32", 10)
     s = replace(
         s,
         '"help" => return cmd_help(&args[1..]),',
@@ -147,23 +111,20 @@ def transform_main(s: str) -> str:
             f'run_multi_file("{name}", args, |',
             f'run_multi_file("{name}", args, stdout, stderr, |',
         )
-    for name in ("plan", "model"):
-        old = f'run_single_file("allium {name} <file.allium>", args, |'
-        s = replace(s, old, old.replace("args, |", "args, stdout, stderr, |"))
+    s = replace(
+        s,
+        "run_single_file(usage, &files, |",
+        "run_single_file(usage, &files, stdout, stderr, |",
+    )
+    s = replace(
+        s,
+        'run_single_file("allium model <file.allium>", args, |',
+        'run_single_file("allium model <file.allium>", args, stdout, stderr, |',
+    )
     for first in ("command: &str,", "usage: &str,"):
         old = f"    {first}\n    args: &[String],\n"
         s = replace(s, old, old + "    stdout: &mut dyn Write,\n    stderr: &mut dyn Write,\n")
     return s
-
-
-def transform_test_plan(s: str) -> str:
-    """Upstream's tests read a fixture by its workspace path; read the parity corpus's copy."""
-    return replace(
-        s,
-        '"../allium-parser/tests/fixtures/v3-lifecycle.allium"',
-        '"../../tests/fixtures/parity/crates/allium-parser/tests/fixtures/v3-lifecycle.allium"',
-        7,
-    )
 
 
 def attributes(name: str) -> str:
@@ -176,9 +137,9 @@ def attributes(name: str) -> str:
 
 
 def main() -> None:
-    """Write the three vendored files."""
+    """Write the vendored CLI module."""
     tag, source, dest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-    transforms = {"main.rs": transform_main, "test_plan.rs": transform_test_plan}
+    transforms = {"main.rs": transform_main}
     for name in LINTS:
         text = (source / name).read_text(encoding="utf-8")
         transform = transforms.get(name)

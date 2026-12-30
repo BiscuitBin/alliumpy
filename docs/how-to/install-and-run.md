@@ -59,7 +59,7 @@ print(first.line, first.col, first.severity)
 print(alliumpy.ALLIUM_VERSION)
 ```
 
-Expected output is `2 1 error` then `3.6.1`. The [API reference](../reference/api.md)
+Expected output is `2 1 error` then `3.10.0`. The [API reference](../reference/api.md)
 describes each exported name.
 
 ## Command behaviour

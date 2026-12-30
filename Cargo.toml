@@ -9,7 +9,7 @@ exclude = ["fuzz"]
 # One packaging version and toolchain floor; both Apache-2.0 crates are unpublished
 # on crates.io because the distributable is the Python wheel. Members inherit these fields.
 [workspace.package]
-version = "3.6.1"
+version = "3.10.0"
 edition = "2024"
 rust-version = "1.101"
 license = "Apache-2.0"
@@ -87,7 +87,7 @@ multiple_crate_versions = "allow"
 # Dependency policy (decision 0004): Cargo.lock pins the resolved versions.
 [workspace.dependencies]
 # Exact upstream release is the exception to caret ranges (decision 0011).
-allium-parser = "=3.6.1"
+allium-parser = "=3.10.0"
 # Caret range; Cargo.lock is the pin (decision 0004). The stable Python ABI
 # starts at 3.11; maturin supplies extension-module build behavior.
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }

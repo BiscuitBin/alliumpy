@@ -73,7 +73,7 @@ enum ObligationKind {
 
 entity TestPlan {
     module: cli/Module
-    obligations: TestObligation with plan = this
+    obligations: Set<TestObligation> with plan = this
 }
 
 entity TestObligation {

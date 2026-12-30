@@ -110,7 +110,7 @@ rule InformationalOnlyFindingsSucceed {
 }
 
 rule AutofixFlagAppliesSafeFixes {
-    when: CheckCommandInvokedWithInputs(inputs)
+    when: CheckCommandInvokedWithInputs(inputs, command_args)
 
     requires: command_args.contains("--autofix")
 
@@ -137,7 +137,7 @@ rule AutofixWritesUpdatedSpecs {
 }
 
 rule AutofixDryRunDoesNotWriteChanges {
-    when: CheckCommandInvokedWithInputs(inputs)
+    when: CheckCommandInvokedWithInputs(inputs, command_args)
 
     requires: command_args.contains("--autofix")
     requires: command_args.contains("--dryrun")
@@ -238,7 +238,7 @@ rule ConfigFileCanProvideCheckDefaults {
 }
 
 rule CheckCanUseProjectSpecPathsFromConfig {
-    when: CheckCommandInvokedWithoutInputs()
+    when: CheckCommandInvokedWithoutInputs(command_args)
     requires: FileExists(path: "allium-config-file")
     requires: ConfigContainsProjectSpecPaths()
 
@@ -355,6 +355,183 @@ rule CrossModuleReferenceSuppressesUnusedWarning {
 
     ensures: FindingNotObserved(code: "allium.entity.unused", entity: entity_or_value)
     ensures: FindingNotObserved(code: "allium.definition.unused", definition: entity_or_value)
+}
+
+-- The parameter and return types of a contract signature are type references
+-- (validation rule 42), in every position: bare, optional, or a generic
+-- argument such as List<Kind> (#106).
+rule ContractSignatureTypeCountsAsReference {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: ContractSignatureNamesType(signature, value_or_enum)
+
+    ensures: FindingNotObserved(code: "allium.definition.unused", definition: value_or_enum)
+}
+
+rule UndeclaredContractSignatureTypeIsError {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: ContractSignatureNamesType(signature, type_name)
+    requires: TypeNotDeclaredLocallyOrImported(type_name)
+
+    ensures: FindingObserved(code: "allium.type.undefinedReference", severity: error)
+}
+
+-- An entity iterated only through its instances (for s in Sequence) is used.
+-- So is one referenced only by its deprecated regular plural (Sequences), which
+-- still means the same thing (#111, ALP-30).
+rule EntityReferencedThroughItsCollectionIsUsed {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: FileDeclares(file, entity)
+    requires: FileReferencesInstancesOf(file, entity)
+
+    ensures: FindingNotObserved(code: "allium.entity.unused", entity: entity)
+}
+
+-- A .created(status: value) call counts as assigning value wherever an ensures
+-- block may create an entity: a bare statement, an if/else branch, a for body,
+-- or the value of a let binding (#103).
+rule CreationInsideForOrLetAssignsStatus {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: RuleCreatesEntityWithStatusInsideForOrLet(entity, value)
+
+    ensures: FindingNotObserved(code: "allium.status.unreachableValue", status: value)
+}
+
+-- A qualified name binds tighter than any operator: x * alias/config.param
+-- multiplies by the imported config value rather than dividing x * alias by
+-- config.param (#102).
+rule QualifiedNameParsesAsOneOperand {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: ExpressionUsesQualifiedNameAsRightOperand(alias, name)
+    requires: UseDeclarationBindsAliasToFileInCheckSet(alias)
+    requires: AliasedModuleOffersName(alias, name)
+
+    ensures: FindingNotObserved(code: "allium.config.undefinedReference", name: name)
+}
+
+-- A named argument of a local Entity.created(...) call in a rule must name a
+-- field the entity declares (for a variant, the variant's or its base's). It is
+-- the creation counterpart of allium.default.unknownField, reported as a
+-- warning because the language reference states no rule for it. Qualified
+-- creations are not checked (#75).
+rule CreatedArgumentNamesUndeclaredField {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: RuleCreatesLocalEntityWithNamedArgument(entity, argument)
+    requires: EntityDeclaresNoFieldNamed(entity, argument)
+
+    ensures: FindingObserved(code: "allium.created.unknownField", severity: warning)
+}
+
+-- Language reference rule 7c: every declared edge of a status transition graph
+-- is witnessed by a rule whose requires/ensures pair can produce it. A rule
+-- that assigns a status with no known start state witnesses every edge into
+-- that status. An entity some rule assigns a non-literal status is skipped,
+-- since that rule could produce any edge (#105).
+rule DeclaredEdgeWithoutWitnessingRuleWarns {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: EntityDeclaresStatusGraphEdge(entity, from, to)
+    requires: NoRuleProducesTransition(entity, from, to)
+
+    ensures: FindingObserved(code: "allium.status.unwitnessedTransition", severity: warning)
+}
+
+-- A member chain in an entity or value block (an invariant or a derived value)
+-- that starts from a field of the enclosing type or this must name, at each
+-- step, a field the type reached so far declares. The chain is followed only
+-- while its type is certain: it stops at collections, relationships,
+-- primitives, imported types, names bound by a lambda, for or let, and types
+-- that have variants (#75).
+rule MemberChainNamesUndeclaredField {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: EntityOrValueBlockNavigatesChainToLocalType(chain, type)
+    requires: TypeHasNoVariants(type)
+    requires: TypeDeclaresNoFieldNamed(type, member)
+
+    ensures: FindingObserved(code: "allium.navigation.unknownField", severity: warning)
+}
+
+-- Language reference rule 14a: the built-in dot-methods on a collection are
+-- count, any, all, first, last, unique, add and remove, and any other is an
+-- error. The check fires only where the receiver is certainly a collection: a
+-- field declared Set<T> or List<T>, a projection, a Set<T> relationship (or a
+-- deprecated bare one whose name is a regular plural of its target), or a
+-- deprecated plural such as Slots. A bare entity name is not counted, because
+-- Slot.created(...) and trigger subjects such as Slot.status becomes x share
+-- its form. A derived value with parameters called on an entity is not a
+-- collection (#110).
+rule UnknownDotMethodOnCollectionIsError {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: ReceiverIsCertainlyCollection(receiver)
+    requires: MethodIsNotBuiltIn(method)
+
+    ensures: FindingObserved(code: "allium.collection.unknownMethod", severity: error)
+}
+
+-- ALP-30: meaning no longer comes from plural names. A relationship states its
+-- cardinality in its type, T? for at most one and Set<T> for any number, and
+-- its target must be declared like any field type. The bare form T with ...
+-- keeps its v3 meaning, which the field name decided, and is reported with the
+-- explicit type to write: T? for a singular name, Set<T> for a plural one, and
+-- both choices for a name that is neither. Any other type is not a
+-- relationship type. Every message about a plural form says that guidance
+-- teaching it predates the change, so a reader whose skills still teach it is
+-- not left choosing between the checker and the reference.
+rule BareRelationshipCardinalityIsDeprecated {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: RelationshipDeclaredWithBareType(relationship)
+
+    ensures: FindingObserved(code: "allium.relationship.implicitCardinality", severity: warning)
+    ensures: FindingMessageNamesExplicitTypeForName(relationship)
+}
+
+rule RelationshipOfAnotherTypeIsError {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: RelationshipDeclaredWithTypeOtherThanOptionalOrSet(relationship)
+
+    ensures: FindingObserved(code: "allium.relationship.invalidType", severity: error)
+}
+
+rule UndeclaredRelationshipTargetIsError {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: RelationshipTargetNotDeclaredLocallyOrImported(relationship)
+
+    ensures: FindingObserved(code: "allium.type.undefinedReference", severity: error)
+}
+
+-- An entity's name used as a value means all its instances (for u in User).
+-- The regular plural of a declared entity (Users) means the same and is
+-- reported with the entity name to write, wherever it appears as a value. A
+-- name that is itself declared is that declaration, and a call's head names a
+-- trigger, not a collection. An undeclared capitalised name where a collection
+-- is expected names nothing, so an irregular plural (People) is reported too.
+rule PluralEntityCollectionIsDeprecated {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: ValueNamesRegularPluralOfDeclaredEntity(name, entity)
+    requires: not NameIsDeclared(name)
+
+    ensures: FindingObserved(code: "allium.collection.pluralName", severity: warning)
+    ensures: FindingMessageNamesSingularReplacement(name, entity)
+}
+
+rule UndeclaredNameWhereCollectionExpectedIsReported {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: CollectionPositionHoldsUndeclaredCapitalisedName(name)
+    requires: not NameIsRegularPluralOfDeclaredEntity(name)
+
+    ensures: FindingObserved(code: "allium.collection.unknownEntity", severity: warning)
 }
 
 rule UnresolvedUsePathWarnsInMultiFileMode {
@@ -484,6 +661,19 @@ rule QualifiedProvidesCreditsImportedTriggerReachability {
     ensures: FindingNotObserved(code: "allium.rule.unreachableTrigger", trigger: trigger)
 }
 
+-- A qualified emission (ensures: alias/Trigger(...)) reaches the imported
+-- module's listeners the same way a qualified provides does (#109).
+rule QualifiedEmissionCreditsImportedTriggerReachability {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: FileRuleListensForTrigger(file_a, trigger)
+    requires: FileHasUseDeclarationMappingAliasTo(file_b, file_a)
+    requires: FileRuleEmitsTriggerQualifiedViaAlias(file_b, trigger)
+
+    ensures: FindingNotObserved(code: "allium.rule.unreachableTrigger", trigger: trigger)
+}
+
 -- A qualified reference alias/Name at any site — a when trigger or entity
 -- subject, a provides entry, a surface context, an inline parameter type, a
 -- field type, a .created call, a default, a contract clause — must name a
@@ -501,23 +691,60 @@ rule UndeclaredImportAliasIsDiagnosedAtEveryReferenceSite {
     ensures: FindingMessageAnchoredAtReferenceNamesUnknownAlias(alias)
 }
 
+-- Cross-module references are written alias/Name. The dotted form alias.Name
+-- has never been part of the language: when the name before the dot is a use
+-- alias, it is an error that points to the slash form, and it does not count
+-- as a reference to the imported declaration. When the name before the dot is
+-- anything else, such as a field, x.Name is ordinary member access, whatever
+-- the case of Name (#97). Which it is depends on scope, not spelling: a field
+-- of the enclosing type, a trigger parameter, a let, a for variable, a lambda
+-- parameter, a surface binding, a provides input, a given binding or a default
+-- instance with the alias's name shadows the alias where it is in scope
+-- (#137). Inside a where, with or for-where predicate, unqualified names may
+-- be element fields, so nothing there is reported.
+
+rule DottedAliasReferenceIsRejected {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: MemberAccessOnUseAlias(alias, name)
+    requires: LowercaseQualifiedReferenceWrittenWithoutSpaces(alias, name)
+    requires: NoBindingNamedAliasInScope(alias)
+
+    ensures: FindingObserved(code: "allium.reference.dottedAlias", severity: error)
+    ensures: DeclarationNotCreditedAsReferenced(alias, name)
+}
+
+rule BindingSpelledLikeAliasShadowsIt {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: MemberAccessOnUseAlias(alias, name)
+    requires: BindingNamedAliasInScope(alias)
+
+    ensures: FindingNotObserved(code: "allium.reference.dottedAlias")
+}
+
+rule UppercaseMemberOfLocalNameIsMemberAccess {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: MemberAccessOnNameThatIsNotUseAlias(name, member)
+
+    ensures: FindingNotObserved(code: "allium.reference.undefinedImportedAlias", name: name)
+}
+
 -- Beyond the alias, the name itself must resolve: with a valid alias whose
 -- target is in the check set, a qualified reference alias/Name where the aliased
 -- module offers no such name is diagnosed at the reference. A module offers its
--- declared types, its referenced triggers, `config` when it declares a config
--- block, and each deferred declaration's root name (`deferred Foo` and
--- `deferred Foo.bar` both offer `Foo`). A foreign-qualified deferred names a
--- construct another module owns (`deferred other/Foo`) and is deliberately not
--- offered. Same unified pass, every site (#72, #89 and the name-existence
--- audit). A target outside the check set is unknowable.
+-- declared types, its referenced triggers, its surface names, `config` when it
+-- declares a config block, and each deferred declaration's root name
+-- (`deferred Foo` and `deferred Foo.bar` both offer `Foo`). A foreign-qualified
+-- deferred names a construct another module owns (`deferred other/Foo`) and is
+-- deliberately not offered. Same unified pass, every site (#72, #89 and the
+-- name-existence audit). A target outside the check set is unknowable.
 --
--- One reference form is exempt: a name in a collection-consuming position
--- (a `for … in` / `in` / `where` iterable, or a `let` value) is an entity
--- collection, the pluralised form of an entity. The offered set holds declared
--- singular names, never the derived plural, and the checker has no
--- pluralisation model, so the membership test can neither confirm nor refute a
--- collection. It is left alone rather than flagged as unknown (#82). The alias
--- check still applies: an unknown alias on a collection is still an error.
+-- All instances of an imported entity are written alias/Ticket, a name the
+-- module offers, so collection positions need no exemption (#82, ALP-30). The
+-- deprecated plural alias/Tickets is recognised and reported with the form to
+-- write instead, not as an unknown name.
 
 rule UnknownImportedNameIsDiagnosedAtEveryReferenceSite {
     when: CheckCommandInvokedWithInputs(inputs)
@@ -525,10 +752,29 @@ rule UnknownImportedNameIsDiagnosedAtEveryReferenceSite {
     requires: InputsResolveToMultipleFiles(inputs)
     requires: QualifiedReferenceBindsAliasToFileInCheckSet(alias, Name)
     requires: AliasedModuleOffersNoNameNamed(alias, Name)
-    requires: not ReferenceInCollectionConsumingPosition(Name)
+    requires: not NameIsRegularPluralOfOfferedEntity(alias, Name)
 
     ensures: FindingObserved(code: "allium.reference.unknownName", severity: warning)
     ensures: FindingMessageAnchoredAtReferenceNamesUnknownName(Name)
+}
+
+-- A lowercase qualified name (alias/name) is checked like alias/Name, against
+-- the module's offerings: declared types, triggers, surfaces, config, deferred
+-- roots and default instances. The parser reads it as a division, so it counts
+-- as a reference only when written without spaces and when the left side can
+-- only mean a `use` alias: a field, parameter or other binding spelled like the
+-- alias makes it arithmetic, as for the dotted form (#141, #137). With spaces,
+-- alias / name is always a division.
+
+rule UnknownLowercaseImportedNameIsDiagnosed {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: LowercaseQualifiedReferenceBindsAliasToFileInCheckSet(alias, name)
+    requires: NoBindingNamedAliasInScope(alias)
+    requires: AliasedModuleOffersNoNameNamed(alias, name)
+
+    ensures: FindingObserved(code: "allium.reference.unknownName", severity: warning)
 }
 
 rule QualifiedNameOutsideCheckSetNotFlagged {
@@ -539,13 +785,15 @@ rule QualifiedNameOutsideCheckSetNotFlagged {
     ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
 }
 
-rule QualifiedCollectionReferenceNotFlagged {
+rule QualifiedPluralCollectionIsDeprecated {
     when: CheckCommandInvokedWithInputs(inputs)
 
-    requires: QualifiedReferenceInCollectionConsumingPosition(alias, Name)
-    requires: UseDeclarationBindsAliasToFileInCheckSet(alias)
+    requires: QualifiedReferenceBindsAliasToFileInCheckSet(alias, Name)
+    requires: NameIsRegularPluralOfOfferedEntity(alias, Name)
 
+    ensures: FindingObserved(code: "allium.collection.pluralName", severity: warning)
     ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
+    ensures: FindingMessageNamesSingularReplacement(alias, Name)
 }
 
 -- Config and deferred names resolve across the boundary. alias/config.param is
@@ -571,18 +819,101 @@ rule QualifiedDeferredReferenceResolves {
     ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
 }
 
--- Field-level resolution of alias/config.field is not yet implemented: the
--- qualified-reference node carries config, not the member chain, so a mistyped
--- config field is silent here rather than flagged. Chosen false negative;
--- config rules 46/47 (field existence, type) are a follow-up (#89).
+-- The field of alias/config.field must be a parameter of the aliased module's
+-- config block (config rule 46 across modules). It is checked by the config
+-- reference pass, not by the name-existence pass, and reported like a local
+-- config.field that no config block declares, in rules, invariants and config
+-- defaults alike (#135). A module without a config block already draws
+-- unknownName on alias/config, so its fields are not reported again. A target
+-- outside the check set is unknowable. Field types (rule 47) are not checked.
 
-rule QualifiedConfigFieldNotCheckedAtThisLayer {
+rule QualifiedConfigFieldMustBeDeclared {
     when: CheckCommandInvokedWithInputs(inputs)
 
     requires: QualifiedConfigFieldReferenceWhereModuleDeclaresConfigBlock(alias, field)
+    requires: QualifiedConfigReferenceBindsAliasToFileInCheckSet(alias)
     requires: ConfigBlockDeclaresNoParameterNamed(field)
 
+    ensures: FindingObserved(code: "allium.config.undefinedReference", severity: warning)
     ensures: FindingNotObserved(code: "allium.reference.unknownName", name: field)
+}
+
+rule QualifiedConfigFieldOutsideCheckSetNotFlagged {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: QualifiedConfigFieldReferenceWhereAliasTargetOutsideCheckSet(alias, field)
+
+    ensures: FindingNotObserved(code: "allium.config.undefinedReference", name: field)
+}
+
+-- Surface names resolve across the boundary. A surface's related: clause is
+-- the documented construct for linking to another surface, and qualified names
+-- are the documented cross-module reference form, so related: alias/Surface(expr)
+-- must not warn when the aliased module declares the surface. The offering is
+-- by name-existence, not by kind: any qualified reference to a declared
+-- surface name resolves, related: or not.
+
+rule QualifiedRelatedSurfaceLinkResolves {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: SurfaceRelatedEntryReferencesQualifiedName(alias, Name)
+    requires: QualifiedReferenceBindsAliasToFileInCheckSet(alias, Name)
+    requires: AliasedModuleDeclaresSurfaceNamed(alias, Name)
+
+    ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
+    ensures: FindingNotObserved(code: "allium.surface.relatedUndefined", name: Name)
+}
+
+rule QualifiedRelatedLinkToUndeclaredSurfaceStillWarns {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: SurfaceRelatedEntryReferencesQualifiedName(alias, Name)
+    requires: QualifiedReferenceBindsAliasToFileInCheckSet(alias, Name)
+    requires: AliasedModuleOffersNoNameNamed(alias, Name)
+
+    ensures: FindingObserved(code: "allium.reference.unknownName", severity: warning)
+    ensures: FindingMessageAnchoredAtReferenceNamesUnknownName(Name)
+}
+
+-- The local check is untouched: an unqualified related: entry resolves against
+-- the declaring file's own surfaces only, import or no import.
+
+rule UnqualifiedRelatedLinkResolvesLocallyOnly {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: SurfaceRelatedEntryReferencesUnqualifiedName(Name)
+    requires: DeclaringFileDeclaresNoSurfaceNamed(Name)
+
+    ensures: FindingObserved(code: "allium.surface.relatedUndefined", severity: error)
+}
+
+rule QualifiedSurfaceReferenceOutsideRelatedResolves {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: QualifiedReferenceBindsAliasToFileInCheckSet(alias, Name)
+    requires: AliasedModuleDeclaresSurfaceNamed(alias, Name)
+    requires: not SurfaceRelatedEntryReferencesQualifiedName(alias, Name)
+
+    ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
+}
+
+-- One resolved position deserves its own pin: a default literal typed to an
+-- imported surface resolves by name like every other qualified reference, and
+-- nothing replaces the warning it used to draw. Surfaces carry no field
+-- schema, so allium.default.unknownField fires only for entity-typed defaults
+-- and the literal's fields go unchecked here. Chosen false negative, the same
+-- shape as QualifiedConfigFieldNotCheckedAtThisLayer; deferred-root-typed
+-- defaults already behave this way.
+
+rule SurfaceTypedDefaultFieldsNotCheckedAtThisLayer {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: DefaultDeclarationTypedToQualifiedName(alias, Name)
+    requires: AliasedModuleDeclaresSurfaceNamed(alias, Name)
+    requires: DefaultLiteralNamesFieldTheSurfaceNeverMentions(field)
+
+    ensures: FindingNotObserved(code: "allium.reference.unknownName", name: Name)
+    ensures: FindingNotObserved(code: "allium.default.unknownField", name: field)
 }
 
 rule WitnessedTransitionCreditsImportedLifecycle {
@@ -609,6 +940,66 @@ rule ImporterOwnedTriggerWitnessCreditsImportedLifecycle {
 
     ensures: FindingNotObserved(code: "allium.status.unreachableValue", status: target)
     ensures: FindingNotObserved(code: "allium.status.noExit", status: source)
+}
+
+-- A field read across the boundary through a name a lifecycle trigger bound:
+-- `when: t: alias/Entity.created`, `t: alias/Entity.field becomes v`,
+-- `t: alias/Entity.status transitions_to s` or a temporal
+-- `t: alias/Entity.field <= now` (optionally with an offset), then
+-- `t.field` in the rule body. The qualified spelling alias/Entity.field never
+-- appears, yet the merged single file counts the member access as a use, so
+-- the importer's read is credited (#107). Crediting stays gated on the use edge and on the trigger naming an
+-- entity the imported module declares.
+
+rule LifecycleTriggerBindingReadCreditsImportedFieldUse {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: FileDeclaresEntityWithField(file_a, field)
+    requires: FileHasUseDeclarationMappingAliasTo(file_b, file_a)
+    requires: FileRuleBindsNameByQualifiedLifecycleTrigger(file_b, binding)
+    requires: FileRuleReadsFieldOffBinding(file_b, binding, field)
+
+    ensures: FindingNotObserved(code: "allium.field.unused", field: field)
+}
+
+rule LifecycleTriggerBindingReadWithoutImportEdgeDoesNotCredit {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: FileDeclaresEntityWithFieldReadNowhereElse(file_a, field)
+    requires: FileReadsFieldOffLifecycleBindingWithoutUseDeclarationMappingTo(file_b, field, file_a)
+
+    ensures: FindingObserved(code: "allium.field.unused", field: field, severity: info)
+}
+
+-- A field read across the boundary through a name the importer's own surface
+-- bound (`context shelf: alias/Shelf`, then `shelf.copies`), or through a rule
+-- binding carried by a trigger that surface provides. The qualified spelling
+-- never appears, so the read is credited through the binding (#95).
+
+rule BoundContextReadCreditsImportedFieldUse {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: FileDeclaresEntityWithField(file_a, field)
+    requires: FileHasUseDeclarationMappingAliasTo(file_b, file_a)
+    requires: FileSurfaceBindsNameByQualifiedContext(file_b, binding)
+    requires: FileSurfaceReadsFieldOffBinding(file_b, binding, field)
+
+    ensures: FindingNotObserved(code: "allium.field.unused", field: field)
+}
+
+rule TriggerBindingReadCreditsImportedFieldUse {
+    when: CheckCommandInvokedWithInputs(inputs)
+
+    requires: InputsResolveToMultipleFiles(inputs)
+    requires: FileDeclaresEntityWithField(file_a, field)
+    requires: FileHasUseDeclarationMappingAliasTo(file_b, file_a)
+    requires: FileSurfaceProvidesTriggerCarryingQualifiedBinding(file_b, trigger, binding)
+    requires: FileRuleSubscribesAndReadsFieldOffBinding(file_b, trigger, binding, field)
+
+    ensures: FindingNotObserved(code: "allium.field.unused", field: field)
 }
 
 rule ImportedModuleAloneKeepsLocalLifecycleWarnings {

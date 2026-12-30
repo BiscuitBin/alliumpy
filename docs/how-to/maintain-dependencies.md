@@ -266,7 +266,7 @@ only through the skills tool that wrote the lock, never by hand
 
 ## Moving the upstream parser
 
-`allium-parser = "=3.6.1"` is the one exception to caret ranges
+`allium-parser = "=3.10.0"` is the one exception to caret ranges
 ([decision 0011](../decisions/0011-exact-pin-on-allium-parser.md)). An upstream bump
 is a release, not an ordinary dependency update, so Renovate leaves it alone:
 [Bump upstream](bump-upstream.md) is the procedure. A bare pin bump fails `version-check`

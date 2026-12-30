@@ -14,6 +14,15 @@ are listed here; upstream's own changes belong to upstream's release notes.
 - `just specs-gate`, part of `just check`, which gates this repository's own `specs/`
   with `alliumpy gate` from the wheel `wheel-smoke` built, offline (decision 0020).
 
+### Changed
+
+- Wrap upstream `allium-tools` `3.10.0` (`allium-parser = "=3.10.0"`), re-vendoring
+  `crates/allium/src/main.rs` (including the `allium diff` subcommand and `allium plan --format tsv`)
+  and dropping the vendored copies of `domain_model.rs` and `test_plan.rs`, which moved
+  into `allium-parser` in `3.10.0`.
+- Update the parity corpus to `juxt/allium-tools` `v3.10.0` (28 files) and the wheel's
+  `typer` range to `>=0.31.0,<0.32`.
+
 ## [3.6.1.post1] - 2026-11-25
 
 A packaging-only release of the wheel that wraps allium-tools 3.6.1: the crates, the
