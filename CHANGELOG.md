@@ -9,6 +9,8 @@ are listed here; upstream's own changes belong to upstream's release notes.
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-30
+
 ### Added
 
 - `just specs-gate`, part of `just check`, which gates this repository's own `specs/`
@@ -66,6 +68,7 @@ A packaging-only release of the wheel that wraps allium-tools 3.6.1: the crates,
   all reports outside the gate (decision 0016).
 - The `allium` command is upstream's `allium-cli` 3.6.1, vendored, with stdout and exit-code parity proved by `just parity` (decision 0014).
 
-[Unreleased]: https://github.com/BiscuitBin/alliumpy/compare/v3.6.1.post1...HEAD
+[Unreleased]: https://github.com/BiscuitBin/alliumpy/compare/v3.10.0...HEAD
+[3.10.0]: https://github.com/BiscuitBin/alliumpy/releases/tag/v3.10.0
 [3.6.1.post1]: https://github.com/BiscuitBin/alliumpy/releases/tag/v3.6.1.post1
 [3.6.1]: https://github.com/BiscuitBin/alliumpy/releases/tag/v3.6.1
