@@ -1,13 +1,9 @@
-//! Upstream's `allium` command, vendored from `juxt/allium-tools` at v3.6.1.
+//! Upstream's `allium` command, vendored from `juxt/allium-tools` at v3.10.0.
 //!
-//! `cli/main.rs`, `cli/test_plan.rs` and `cli/domain_model.rs` are upstream's
-//! `crates/allium/src/` files with a provenance header and a block of file-level
-//! `#![expect]` attributes. `domain_model.rs` is otherwise unchanged;
-//! `test_plan.rs`'s tests read upstream's `v3-lifecycle.allium` from the parity
-//! corpus (`tests/fixtures/parity/`) instead of upstream's workspace path; and
-//! `main.rs` differs only in these ways:
+//! `cli/main.rs` is upstream's `crates/allium/src/main.rs` with a provenance header
+//! and a block of file-level `#![expect]` attributes (`domain_model` and `test_plan`
+//! moved into `allium-parser` in 3.10.0). `main.rs` differs only in these ways:
 //!
-//! - `mod domain_model; mod test_plan;` became `use super::{domain_model, test_plan};`.
 //! - `fn main() -> ExitCode` became `main(args, stdout, stderr) -> i32`, and every
 //!   function that prints takes the two handles; `ExitCode::SUCCESS` and
 //!   `ExitCode::from(n)` became `0` and `n`.
@@ -49,11 +45,7 @@ macro_rules! eprintln_to {
 
 // Upstream's formatting is kept, so that a re-vendor is a plain copy.
 #[rustfmt::skip]
-mod domain_model;
-#[rustfmt::skip]
 mod main;
-#[rustfmt::skip]
-mod test_plan;
 
 /// The exit status of a Rust program whose `main` panicked, as upstream's does on a
 /// failed write to a closed pipe.
@@ -161,7 +153,7 @@ mod tests {
             assert_eq!(status, 0);
             assert!(out.starts_with("allium - validate, parse and analyse"));
         }
-        for command in ["check", "analyse", "parse", "plan", "model"] {
+        for command in ["check", "analyse", "parse", "plan", "diff", "model"] {
             for args in [
                 &["help", command][..],
                 &[command, "--help"],
@@ -283,5 +275,156 @@ mod tests {
             super::run(&["--version".to_owned()], &mut ClosedPipe, &mut Vec::new()),
             101
         );
+    }
+
+    #[test]
+    fn plan_tsv_format_and_errors() {
+        let (status, out, err) = run(&["plan", "--format", "tsv", LIFECYCLE]);
+        assert_eq!((status, err.as_str()), (0, ""));
+        assert!(out.lines().all(|line| line.split('\t').count() == 5));
+        assert!(out.lines().count() > 1);
+
+        let broken = "../../tests/fixtures/smoke/broken.allium";
+        let (status, _, err) = run(&["plan", "--format=tsv", broken]);
+        assert_eq!(status, 1);
+        assert!(err.contains("error:"));
+
+        assert_eq!(run(&["plan", "--format", "yaml", LIFECYCLE]).0, 2);
+        assert_eq!(run(&["plan", "--unknown", LIFECYCLE]).0, 2);
+        assert_eq!(run(&["plan", "--format", "tsv"]).0, 2);
+        assert_eq!(
+            run(&["plan", "--format", "tsv", "does-not-exist.allium"]).0,
+            1
+        );
+    }
+
+    fn write_diff_fixtures(dir: &std::path::Path) -> (String, String) {
+        std::fs::create_dir_all(dir).unwrap();
+        let old_spec = dir.join("old.allium");
+        let new_spec = dir.join("new.allium");
+        std::fs::write(
+            &old_spec,
+            concat!(
+                "-- allium: 3\n",
+                "entity Ticket { count: Integer }\n",
+                "rule OldRule { when: Old(t) ensures: t.count = 0 }\n",
+                "rule Modify {\n",
+                "    when: Go(t)\n",
+                "    requires: t.count > 0\n",
+                "    ensures: t.count = 1\n",
+                "}\n",
+                "rule Shift {\n",
+                "    when: Go(t)\n",
+                "    requires: t.count > 0\n",
+                "    ensures: t.count = 1\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            &new_spec,
+            concat!(
+                "-- allium: 3\n",
+                "entity Ticket { count: Integer }\n",
+                "rule NewRule { when: New(t) ensures: t.count = 3 }\n",
+                "rule Modify {\n",
+                "    when: Go(t)\n",
+                "    requires: t.count > 5\n",
+                "    ensures: t.count = 1\n",
+                "}\n",
+                "rule Shift {\n",
+                "    when: Go(t)\n",
+                "    requires: t.count < 10\n",
+                "    requires: t.count > 0\n",
+                "    ensures: t.count = 1\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        (
+            old_spec.to_str().unwrap().to_owned(),
+            new_spec.to_str().unwrap().to_owned(),
+        )
+    }
+
+    #[test]
+    fn diff_specs_and_plans() {
+        let dir = std::env::temp_dir().join(format!("alliumpy-diff-ok-{}", std::process::id()));
+        let (old_s, new_s) = write_diff_fixtures(&dir);
+
+        assert_eq!(
+            run(&["diff", &old_s, &old_s]),
+            (0, String::new(), String::new())
+        );
+
+        let (status, tsv_diff, err) = run(&["diff", &old_s, &new_s]);
+        assert_eq!((status, err.as_str()), (1, ""));
+        for prefix in ["A\t", "D\t", "M\t", "R\t"] {
+            assert!(tsv_diff.contains(prefix));
+        }
+
+        let (status, json_diff, err) = run(&["diff", "--format=json", &old_s, &new_s]);
+        assert_eq!((status, err.as_str()), (1, ""));
+        let parsed: serde_json::Value = serde_json::from_str(&json_diff).unwrap();
+        for key in ["added", "removed", "changed", "moved"] {
+            assert_ne!(parsed[key].as_array().unwrap().len(), 0);
+        }
+
+        let old_json = dir.join("old.json");
+        let new_json = dir.join("new.json");
+        std::fs::write(&old_json, run(&["plan", &old_s]).1).unwrap();
+        std::fs::write(&new_json, run(&["plan", &new_s]).1).unwrap();
+        assert_eq!(
+            run(&[
+                "diff",
+                old_json.to_str().unwrap(),
+                new_json.to_str().unwrap()
+            ])
+            .0,
+            1
+        );
+
+        let old_tsv = dir.join("old.tsv");
+        let new_tsv = dir.join("new.tsv");
+        std::fs::write(
+            &old_tsv,
+            format!(
+                "{}a\\tb\tcat\tRule\tdesc\\nline\texpr\\r\\\\\n",
+                run(&["plan", "--format", "tsv", &old_s]).1
+            ),
+        )
+        .unwrap();
+        std::fs::write(&new_tsv, run(&["plan", "--format", "tsv", &new_s]).1).unwrap();
+        assert_eq!(
+            run(&["diff", old_tsv.to_str().unwrap(), new_tsv.to_str().unwrap()]).0,
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diff_error_paths() {
+        let dir = std::env::temp_dir().join(format!("alliumpy-diff-err-{}", std::process::id()));
+        let (old_s, new_s) = write_diff_fixtures(&dir);
+
+        let bad_json = dir.join("bad.json");
+        let no_ob = dir.join("no_ob.json");
+        let bad_tsv = dir.join("bad.tsv");
+        std::fs::write(&bad_json, "{not json").unwrap();
+        std::fs::write(&no_ob, "{}").unwrap();
+        std::fs::write(&bad_tsv, "only\ttwo").unwrap();
+
+        assert_eq!(run(&["diff", "--format", "bogus", &old_s, &new_s]).0, 2);
+        assert_eq!(run(&["diff", &old_s]).0, 2);
+        assert_eq!(run(&["diff", "-", "-"]).0, 2);
+        assert_eq!(run(&["diff", "does-not-exist.allium", &new_s]).0, 2);
+        assert_eq!(run(&["diff", bad_json.to_str().unwrap(), &new_s]).0, 2);
+        assert_eq!(run(&["diff", no_ob.to_str().unwrap(), &new_s]).0, 2);
+        assert_eq!(run(&["diff", bad_tsv.to_str().unwrap(), &new_s]).0, 2);
+        assert_eq!(
+            run(&["diff", "../../tests/fixtures/smoke/broken.allium", &new_s]).0,
+            2
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

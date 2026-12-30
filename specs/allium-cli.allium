@@ -117,7 +117,7 @@ entity Invocation {
     status: running | exited
     exit_status: ExitStatus when status = exited
 
-    emissions: Emission with invocation = this
+    emissions: Set<Emission> with invocation = this
 
     -- The first argument decides everything; global flags count only there.
     -- evidence: 121-129
@@ -369,7 +369,7 @@ rule CommandPanics {
 -- A usage error writes nothing to stdout, which carries only help, the
 -- version line and reports. evidence: 115-117, 152-155, 170-173, 255, 693
 invariant UsageErrorsWriteNothingToStdout {
-    for i in Invocations:
+    for i in Invocation:
         (i.status = exited and i.exit_status = usage_error)
             implies i.emissions.all(e => e.stream = stderr)
 }

@@ -4,9 +4,9 @@ The inputs `just parity` runs both `allium` commands on (`tests/parity/README.md
 
 ## Upstream's files
 
-Every `.allium` file in `juxt/allium-tools` at tag `v3.6.1` (27 files), in upstream's
+Every `.allium` file in `juxt/allium-tools` at tag `v3.10.0` (28 files), in upstream's
 directory shape and with no edit: one `gh api` read per path from
-<https://github.com/juxt/allium-tools/tree/v3.6.1>, each checked with `git hash-object`
+<https://github.com/juxt/allium-tools/tree/v3.10.0>, each checked with `git hash-object`
 against the blob sha in that tag's tree. They are upstream's files under upstream's MIT
 licence, whose full text ships as `crates/alliumpy/LICENSE-allium-tools`. Nothing in this
 repository edits them; a bump replaces them all at the new tag.

@@ -20,7 +20,7 @@ API. Upstream documentation is at <https://github.com/juxt/allium-tools>.
 | `parse(source: str) -> list[Diagnostic]` | Return upstream parse diagnostics in source order, with locations converted to one-based byte columns and lines. |
 | `Diagnostic` | Immutable, final diagnostic with properties `line: int`, `col: int`, `severity: str`, `message: str`, `code: str \| None`. Severity is error, warning or info, not a Python enum. |
 | `AlliumError(ValueError)` | Importable exception for a failed Allium operation. A Rust error maps its Display text to this message; `check` and `analyse` raise it, `parse` never does. |
-| `ALLIUM_VERSION: str` | The upstream release version, currently 3.6.1. |
+| `ALLIUM_VERSION: str` | The upstream release version, currently 3.10.0. |
 | `check(paths: list[str]) -> Report` | Run upstream's `allium check` on the paths, in process, and return what it printed as values: the same files, diagnostics and exit status the command gives the same arguments. |
 | `analyse(paths: list[str]) -> Report` | The same for `allium analyse`, whose files also carry findings. |
 | `Report` | Immutable, final result with `status: int`, `files: list[FileReport]` and `stderr: str`. |

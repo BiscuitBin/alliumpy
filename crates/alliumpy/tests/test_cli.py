@@ -295,10 +295,10 @@ def on_a_terminal(args: list[str]) -> tuple[int, bytes]:
     return child.wait(timeout=TIMEOUT_SECONDS), b"".join(chunks)
 
 
-# What the reference wrote through on_a_terminal, recorded by T13 (S01:1008-1015 found
-# the order; S01's bytes came through `script`, so they are not reused here).
-TERMINAL_LENGTH = 11908
-TERMINAL_SHA256 = "b6ef8035569611cd7c1a5c5340102dbcd35e3e8f650603dbde00fc9f2ad7559a"
+# What the reference wrote through on_a_terminal, re-measured on allium-cli 3.10.0
+# (S01:1008-1015 found the order; S01's bytes came through `script`, so they are not reused here).
+TERMINAL_LENGTH = 16006
+TERMINAL_SHA256 = "2ffd40c9e922b5415c1a52aa159ee044b1ed456ee02025ed973e2284eee070f5"
 
 
 def test_both_streams_on_a_terminal_arrive_in_the_references_order() -> None:

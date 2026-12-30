@@ -122,8 +122,8 @@ entity ConsoleRun {
 
 -- evidence: crates/alliumpy-core/src/lib.rs:30-34
 config {
-    allium_version: String = "3.6.1"
-    version_string: String = "allium 3.6.1 (language versions: 1, 2, 3)"
+    allium_version: String = "3.10.0"
+    version_string: String = "allium 3.10.0 (language versions: 1, 2, 3)"
 }
 
 ------------------------------------------------------------

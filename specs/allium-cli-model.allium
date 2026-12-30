@@ -142,7 +142,7 @@ rule ModelExtracted {
 ------------------------------------------------------------
 
 invariant ValueTypeFieldsArePlain {
-    for m in DomainModels:
+    for m in DomainModel:
         m.value_types.all(v => v.fields.all(f => f.enum_values.count = 0 and f.when_set = null and f.constraints.count = 0))
 }
 

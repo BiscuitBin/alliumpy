@@ -28,10 +28,10 @@ pub fn parse(source: &str) -> Vec<Diagnostic> {
 }
 
 /// The upstream version wrapped by this crate.
-pub const ALLIUM_VERSION: &str = "3.6.1";
+pub const ALLIUM_VERSION: &str = "3.10.0";
 
-/// Upstream's CLI version output, from `crates/allium/src/main.rs` at v3.6.1.
-pub const ALLIUM_VERSION_STRING: &str = "allium 3.6.1 (language versions: 1, 2, 3)";
+/// Upstream's CLI version output, from `crates/allium/src/main.rs` at v3.10.0.
+pub const ALLIUM_VERSION_STRING: &str = "allium 3.10.0 (language versions: 1, 2, 3)";
 
 /// The importance of an upstream diagnostic.
 #[non_exhaustive]

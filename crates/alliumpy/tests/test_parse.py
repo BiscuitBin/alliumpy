@@ -123,7 +123,7 @@ class TestDiagnostic(TestCase):
 
 def test_version_constants() -> None:
     """Identify the pinned parser and its complete native version line."""
-    assert alliumpy.ALLIUM_VERSION == "3.6.1"
+    assert alliumpy.ALLIUM_VERSION == "3.10.0"
     assert native.ALLIUM_VERSION_STRING.startswith("allium " + alliumpy.ALLIUM_VERSION)
 
 
